@@ -38,17 +38,34 @@ const char chordal_hold_layout[MATRIX_ROWS][MATRIX_COLS] PROGMEM =
                        '*', '*', '*',   '*', '*', '*'
     );
 
+// Two mod-taps pressed within this many ms of each other are typed as letters.
+#define ROLL_GATE_MS 70
+
 bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t *tap_hold_record,
                      uint16_t other_keycode, keyrecord_t *other_record) {
-    if (IS_QK_MOD_TAP(other_keycode) &&
-        chordal_hold_handedness(other_record->event.key) != '*' &&
-        TIMER_DIFF_16(other_record->event.time,
-                      tap_hold_record->event.time) < 70) {
-        return false;
+    // QMK calls this when the other key is pressed and, if that key is itself a
+    // mod-tap, again when it is released. event.time is then the release time,
+    // so remember the decision made on press.
+    static matrix_row_t rolled[MATRIX_ROWS];
+
+    const keypos_t     key = other_record->event.key;
+    const matrix_row_t bit = MATRIX_ROW_SHIFTER << key.col;
+
+    if (IS_QK_MOD_TAP(other_keycode) && chordal_hold_handedness(key) != '*') {
+        if (other_record->event.pressed) {
+            if (TIMER_DIFF_16(other_record->event.time,
+                              tap_hold_record->event.time) < ROLL_GATE_MS) {
+                rolled[key.row] |= bit;
+            } else {
+                rolled[key.row] &= ~bit;
+            }
+        }
+        if (rolled[key.row] & bit) {
+            return false;
+        }
     }
     return get_chordal_hold_default(tap_hold_record, other_record);
 }
-
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   [0] = LAYOUT_split_3x6_3(
